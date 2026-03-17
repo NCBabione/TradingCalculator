@@ -9,9 +9,10 @@ class TradingSimulator(tk.Tk):
         self.title("Trading Simulator")
         self.geometry("1400x900")
         
-        # Configure layout
+        # Configure layout (3 columns now)
         self.columnconfigure(0, weight=0, minsize=370)
-        self.columnconfigure(1, weight=1)
+        self.columnconfigure(1, weight=0, minsize=370)
+        self.columnconfigure(2, weight=1)
         self.rowconfigure(0, weight=1)
         
         # --- Left Panel ---
@@ -37,35 +38,34 @@ class TradingSimulator(tk.Tk):
         
         self.sim_btn = ttk.Button(self.input_frame, text="Simulate", command=self.run_simulation)
         self.sim_btn.pack(pady=15)
-        
-        # Random Simulation Result
-        self.sim_output_frame = ttk.LabelFrame(self.left_frame, text="Random Simulation Progression")
-        self.sim_output_frame.grid(row=1, column=0, sticky="we", pady=(10,0))
-        
-        self.sim_scrollbar = ttk.Scrollbar(self.sim_output_frame, orient=tk.VERTICAL)
-        self.sim_scrollbar.pack(side=tk.RIGHT, fill=tk.Y)
-        
-        self.sim_output_text = tk.Text(self.sim_output_frame, height=8, width=40, yscrollcommand=self.sim_scrollbar.set)
-        self.sim_output_text.pack(side=tk.LEFT, fill=tk.BOTH, expand=True, padx=(5,0), pady=5)
-        self.sim_scrollbar.config(command=self.sim_output_text.yview)
-        
         # Expected Value
         self.ev_frame = ttk.LabelFrame(self.left_frame, text="Expected Value (All Possible Routes)")
-        self.ev_frame.grid(row=2, column=0, sticky="we", pady=(10,0))
+        self.ev_frame.grid(row=1, column=0, sticky="we", pady=(10,0))
         
-        self.ev_text = tk.Text(self.ev_frame, height=6, width=40)
+        self.ev_text = tk.Text(self.ev_frame, height=13, width=40)
         self.ev_text.pack(padx=5, pady=5, fill=tk.BOTH, expand=True)
 
         # Bottom Summary List
-        self.summary_frame = ttk.LabelFrame(self.left_frame, text="Tree Combined Outcomes (Bottom of Tree)")
-        self.summary_frame.grid(row=3, column=0, sticky="nswe", pady=(10,0))
+        self.summary_frame = ttk.LabelFrame(self.left_frame, text="Tree Combined Outcomes")
+        self.summary_frame.grid(row=2, column=0, sticky="nswe", pady=(10,0))
         
         self.summary_text = tk.Text(self.summary_frame, width=40)
         self.summary_text.pack(padx=5, pady=5, fill=tk.BOTH, expand=True)
 
+        # --- Middle Panel (New) ---
+        self.mid_frame = ttk.Frame(self)
+        self.mid_frame.grid(row=0, column=1, sticky="nswe", padx=10, pady=10)
+        self.mid_frame.rowconfigure(0, weight=1)
+        
+        self.milestone_frame = ttk.LabelFrame(self.mid_frame, text="Goal Milestones (Minimum Wins Needed)")
+        self.milestone_frame.grid(row=0, column=0, sticky="nswe")
+        
+        self.milestone_text = tk.Text(self.milestone_frame, width=40)
+        self.milestone_text.pack(padx=5, pady=5, fill=tk.BOTH, expand=True)
+
         # --- Right Panel ---
-        self.right_frame = ttk.LabelFrame(self, text="Probability Tree Visualization (Trades <= 5)")
-        self.right_frame.grid(row=0, column=1, sticky="nswe", padx=10, pady=10)
+        self.right_frame = ttk.LabelFrame(self, text="Probability Tree (Trades <= 5)")
+        self.right_frame.grid(row=0, column=2, sticky="nswe", padx=10, pady=10)
         
         self.right_frame.columnconfigure(0, weight=1)
         self.right_frame.rowconfigure(0, weight=1)
@@ -119,31 +119,12 @@ class TradingSimulator(tk.Tk):
             return
             
         # Clear previous outputs
-        self.sim_output_text.delete(1.0, tk.END)
         self.ev_text.delete(1.0, tk.END)
+        self.milestone_text.delete(1.0, tk.END)
         self.summary_text.delete(1.0, tk.END)
         self.canvas.delete("all")
         
-        # 1. Random Simulation Path
-        current_balance = balance
-        self.sim_output_text.insert(tk.END, "Selected exactly one random path:\n\n")
-        self.sim_output_text.insert(tk.END, f"Start: ${current_balance:,.2f}\n")
-        
-        for i in range(1, trades + 1):
-            is_win = random.uniform(0, 100) < win_rate
-            risk_amount = current_balance * (risk_pct / 100.0)
-            
-            if is_win:
-                reward = risk_amount * reward_ratio
-                current_balance += reward
-                self.sim_output_text.insert(tk.END, f"{i} (Win) +${reward:,.2f} -> ${current_balance:,.2f}\n")
-            else:
-                current_balance -= risk_amount
-                self.sim_output_text.insert(tk.END, f"{i} (Loss) -${risk_amount:,.2f} -> ${current_balance:,.2f}\n")
-                
-        self.sim_output_text.see(tk.END)
-        
-        # 2. Expected Value & Probability Summary
+        # 1. Expected Value & Probability Summary
         outcomes = []
         for w in range(trades + 1):
             losses = trades - w
@@ -197,7 +178,25 @@ class TradingSimulator(tk.Tk):
         self.ev_text.insert(tk.END, f"Full Expected ROI: {expected_roi:,.2f}%\n")
         self.ev_text.insert(tk.END, "-"*25 + "\n")
         self.ev_text.insert(tk.END, f"Adjusted Expected Bal (Mid 90%): ${adj_expected_balance:,.2f}\n")
-        self.ev_text.insert(tk.END, f"Adjusted Expected Net (Mid 90%): ${adj_expected_net:,.2f}")
+        self.ev_text.insert(tk.END, f"Adjusted Expected Net (Mid 90%): ${adj_expected_net:,.2f}\n")
+        self.ev_text.insert(tk.END, "-"*25 + "\n")
+        
+        # Find most likely outcome
+        most_likely = max(outcomes, key=lambda x: x["prob"])
+        
+        adjacent_plus_one = next((x for x in outcomes if x["wins"] == most_likely["wins"] + 1), None)
+        adjacent_minus_one = next((x for x in outcomes if x["wins"] == most_likely["wins"] - 1), None)
+        
+        self.ev_text.insert(tk.END, f"Most Likely Outcome ({most_likely['wins']}W/{trades-most_likely['wins']}L):\n")
+        self.ev_text.insert(tk.END, f"  Balance: ${most_likely['balance']:,.2f}  |  Prob: {most_likely['prob']*100:,.2f}%\n\n")
+        
+        if adjacent_plus_one:
+            self.ev_text.insert(tk.END, f"Better Outcome (+1W) ({adjacent_plus_one['wins']}W/{trades-adjacent_plus_one['wins']}L):\n")
+            self.ev_text.insert(tk.END, f"  Balance: ${adjacent_plus_one['balance']:,.2f}  |  Prob: {adjacent_plus_one['prob']*100:,.2f}%\n\n")
+            
+        if adjacent_minus_one:
+            self.ev_text.insert(tk.END, f"Worse Outcome (-1W) ({adjacent_minus_one['wins']}W/{trades-adjacent_minus_one['wins']}L):\n")
+            self.ev_text.insert(tk.END, f"  Balance: ${adjacent_minus_one['balance']:,.2f}  |  Prob: {adjacent_minus_one['prob']*100:,.2f}%\n")
         
         if expected_net > 0:
             self.ev_text.config(fg="green")
@@ -206,13 +205,44 @@ class TradingSimulator(tk.Tk):
         else:
             self.ev_text.config(fg="black")
 
+        # 2. Goal Milestones Calculation
+        targets = [
+            ("Break Even", balance),
+            ("200% Account ($" + f"{balance*2:,.2f})", balance * 2),
+            ("500% Account ($" + f"{balance*5:,.2f})", balance * 5),
+            ("1k% Account ($" + f"{balance*10:,.2f})", balance * 10),
+            ("10k% Account ($" + f"{balance*100:,.2f})", balance * 100)
+        ]
+        
+        self.milestone_text.insert(tk.END, f"Targets based on {trades} total trades:\n")
+        self.milestone_text.insert(tk.END, "-"*35 + "\n\n")
+        
+        for name, target_val in targets:
+            wins_needed = None
+            # Find minimum wins in outcomes that meet the target
+            # Outcomes is sorted by wins in the loop above? No, it's just w in range(trades + 1)
+            # Let's find the first one where balance >= target
+            for item in sorted(outcomes, key=lambda x: x["wins"]):
+                if item["balance"] >= target_val:
+                    wins_needed = item["wins"]
+                    break
+            
+            if wins_needed is not None:
+                prob_of_success = sum(item["prob"] for item in outcomes if item["wins"] >= wins_needed)
+                self.milestone_text.insert(tk.END, f"{name}:\n")
+                self.milestone_text.insert(tk.END, f"  Wins Needed: {wins_needed}W / {trades-wins_needed}L\n")
+                self.milestone_text.insert(tk.END, f"  Prob. to Hit or Beat: {prob_of_success*100:,.4f}%\n\n")
+            else:
+                self.milestone_text.insert(tk.END, f"{name}:\n")
+                self.milestone_text.insert(tk.END, f"  IMPOSSIBLE with {trades} trades.\n\n")
+
         self.summary_text.insert(tk.END, f"--- Possible Ending Balances ---\n\n")
         # Sort by balance descending
         outcomes.sort(key=lambda x: x["balance"], reverse=True)
         for item in outcomes:
             self.summary_text.insert(tk.END, f"${item['balance']:,.2f}\n")
             self.summary_text.insert(tk.END, f"Probability: {item['prob']*100:,.2f}% ({item['wins']}W/{trades-item['wins']}L)\n")
-            self.summary_text.insert(tk.END, "-"*240 + "\n")
+            #self.summary_text.insert(tk.END, "-"*240 + "\n")
             
         # 3. Decision Tree Generation
         if trades <= 5:
